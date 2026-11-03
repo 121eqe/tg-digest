@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新闻日报控制台</title>
+<style>
+:root {
+  --bg: #f5f6f8; --card: #ffffff; --text: #1d2129; --muted: #6b7280; --line: #e5e7eb;
+  --accent: #2563eb; --accent-soft: #e8efff; --ok: #16a34a; --warn: #d97706; --err: #dc2626;
+  --input: #ffffff; --code: #f3f4f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111318; --card: #1a1d24; --text: #e6e8eb; --muted: #9aa1ad; --line: #2b2f38;
+    --accent: #5b8cff; --accent-soft: #1f2a44; --ok: #34c46a; --warn: #f0a33a; --err: #f06262;
+    --input: #14161c; --code: #14161c;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+header { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.bar { max-width: 1000px; margin: 0 auto; padding: 0 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.brand { font-weight: 600; font-size: 16px; padding: 12px 0; }
+nav { display: flex; gap: 2px; overflow-x: auto; flex: 1; }
+nav button { background: none; border: 0; padding: 14px 12px; color: var(--muted); cursor: pointer; font: inherit; border-bottom: 2px solid transparent; white-space: nowrap; }
+nav button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.logout { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; }
+main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+.card h2 { font-size: 15px; margin: 0 0 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.grid2.hist { grid-template-columns: 260px 1fr; }
+@media (max-width: 720px) {
+  .grid2, .grid2.hist { grid-template-columns: 1fr; }
+  .brand { flex: 1; }
+  nav { order: 3; flex-basis: 100%; }
+}
+label { display: block; color: var(--muted); font-size: 13px; margin: 10px 0 4px; }
+input, textarea, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--input); color: var(--text); font: inherit; }
+textarea { min-height: 160px; resize: vertical; }
+input[type=checkbox] { width: auto; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row > input { flex: 1; min-width: 140px; }
+.btn { padding: 8px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; font: inherit; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:disabled { opacity: .5; cursor: default; }
+.hint { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--accent-soft); color: var(--accent); }
+.ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+.checks { list-style: none; padding: 0; margin: 0; }
+.checks li { padding: 3px 0; }
+.hidden { display: none !important; }
+.chan { display: flex; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.chan:last-child { border-bottom: 0; }
+.chan .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chan .u { color: var(--muted); font-size: 12px; }
+.list { max-height: 60vh; overflow: auto; }
+.rep { padding: 10px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.rep.on { background: var(--accent-soft); }
+.cat { font-weight: 600; margin: 14px 0 6px; }
+.story { padding: 3px 0; }
+.src { color: var(--muted); font-size: 12.5px; }
+.src a { color: var(--muted); }
+pre.log { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 12px/1.5 ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; white-space: pre-wrap; word-break: break-all; margin: 0; }
+.drop { font-size: 12.5px; color: var(--muted); padding: 4px 0; border-bottom: 1px dashed var(--line); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222; color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 20; }
+#toast.show { opacity: .95; }
+#toast.bad { background: var(--err); }
+#auth { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+#auth .card { width: 340px; max-width: 100%; }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+@keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="auth" class="hidden">
+  <div class="card">
+    <h2 id="authTitle">登录控制台</h2>
+    <p class="hint" id="authHint"></p>
+    <input id="authPw" type="password" placeholder="面板密码" autocomplete="current-password">
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="authBtn" style="width:100%">登录</button></div>
+  </div>
+</div>
+
+<header>
+  <div class="bar">
+    <div class="brand">📰 新闻日报控制台</div>
+    <nav id="nav">
+      <button data-tab="home" class="on">概览</button>
+      <button data-tab="channels">频道</button>
+      <button data-tab="filter">筛选规则</button>
+      <button data-tab="history">历史日报</button>
+      <button data-tab="settings">设置</button>
+      <button data-tab="logs">日志</button>
+    </nav>
+    <button class="logout" id="logoutBtn">退出</button>
+  </div>
+</header>
+
+<main>
+  <!-- 概览 -->
+  <section data-page="home">
+    <div class="grid2">
+      <div class="card">
+        <h2>Telegram 账号</h2>
+        <div id="tgBox">加载中…</div>
+      </div>
+      <div class="card">
+        <h2>配置检查</h2>
+        <ul class="checks" id="checks"></ul>
+      </div>
+    </div>
+    <div class="card">
+      <h2>生成日报</h2>
+      <div id="nextRun" class="hint"></div>
+      <label>日期（汇总这一天 00:00–24:00 的消息）</label>
+      <div class="row">
+        <input type="date" id="runDate" style="max-width:200px">
+        <button class="btn" id="previewBtn">预览（不推送）</button>
+        <button class="btn primary" id="sendBtn">生成并推送</button>
+      </div>
+      <div id="running" class="hint" style="margin-top:10px"></div>
+      <div id="lastResult" style="margin-top:6px"></div>
+    </div>
+  </section>
+
+  <!-- 频道 -->
+  <section data-page="channels" class="hidden">
+    <div class="card">
+      <h2>要汇总的频道 <span class="pill" id="chanCount">0</span></h2>
+      <div class="row">
+        <input id="chanSearch" placeholder="搜索频道名或用户名">
+        <button class="btn" id="chanReload">刷新列表</button>
+        <button class="btn primary" id="chanSave">保存</button>
+      </div>
+      <p class="hint">下面是你 Telegram 账号已订阅的频道，勾选需要汇总的。</p>
+      <div class="list" id="chanList">加载中…</div>
+      <label>手动添加未订阅的公开频道（@用户名 或 t.me 链接）</label>
+      <div class="row"><input id="chanAdd" placeholder="@example"><button class="btn" id="chanAddBtn">添加</button></div>
+    </div>
+  </section>
+
+  <!-- 筛选规则 -->
+  <section data-page="filter" class="hidden">
+    <div class="card">
+      <h2>一定要保留的内容</h2>
+      <p class="hint">命中这里的消息一律保留，优先级高于下面的屏蔽规则。适合写“虽然是促销但我想看”的内容，比如某类优惠、某类行业大事件。</p>
+      <textarea id="keepPrompt" style="min-height:140px"></textarea>
+    </div>
+    <div class="card">
+      <h2>不想看的内容</h2>
+      <p class="hint">用大白话描述，LLM 只删明确命中的消息，拿不准的会保留。抽奖、频道互推、闲聊默认就会被去掉。被筛掉的内容可以在“历史日报”里查看，方便调整。</p>
+      <textarea id="filterPrompt" style="min-height:220px"></textarea>
+    </div>
+    <div class="card">
+      <h2>分类</h2>
+      <p class="hint">每行一个，日报按这个顺序分组；最后一个作为“兜底”分类。</p>
+      <textarea id="categories" style="min-height:160px"></textarea>
+    </div>
+    <button class="btn primary" id="filterSave">保存</button>
+  </section>
+
+  <!-- 历史 -->
+  <section data-page="history" class="hidden">
+    <div class="grid2 hist">
+      <div class="card"><h2>日期</h2><div class="list" id="repList">加载中…</div></div>
+      <div class="card"><div id="repDetail" class="hint">选择左侧的日期查看</div></div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section data-page="settings" class="hidden">
+    <div class="grid2">
+      <div class="card">
+        <h2>Telegram（读取频道）</h2>
+        <label>API ID</label><input data-key="tg_api_id" inputmode="numeric">
+        <label>API Hash</label><input data-key="tg_api_hash" type="password" autocomplete="off">
+        <p class="hint">在 <a href="https://my.telegram.org" target="_blank" rel="noopener">my.telegram.org</a> → API development tools 申请。</p>
+        <label>代理（访问 Telegram 用）</label><input data-key="proxy" placeholder="socks5://127.0.0.1:7890">
+      </div>
+      <div class="card">
+        <h2>推送 Bot</h2>
+        <label>Bot Token</label><input data-key="bot_token" type="password" autocomplete="off">
+        <p class="hint">在 @BotFather 创建；创建后先给 bot 发一次 /start。</p>
+        <label>推送目标 Chat ID</label><input data-key="target_chat_id" placeholder="留空 = 推送给你自己">
+        <div class="row" style="margin-top:12px"><button class="btn" id="testBot">发送测试消息</button></div>
+      </div>
+      <div class="card">
+        <h2>LLM</h2>
+        <label>接口地址（OpenAI 兼容）</label><input data-key="llm_base_url">
+        <label>API Key</label><input data-key="llm_api_key" type="password" autocomplete="off">
+        <label>模型</label>
+        <div class="row"><input data-key="llm_model"><button class="btn" id="fetchModels">拉取模型列表</button></div>
+        <select id="modelSelect" class="hidden" style="margin-top:6px"></select>
+        <label>代理（海外接口才需要）</label><input data-key="llm_proxy" placeholder="留空 = 直连">
+        <label class="row" style="color:var(--text)"><input type="checkbox" data-key="llm_json_mode"> 使用 JSON 模式（接口不支持时关掉）</label>
+        <div class="row" style="margin-top:8px"><button class="btn" id="testLlm">测试 LLM</button></div>
+      </div>
+      <div class="card">
+        <h2>定时推送</h2>
+        <label class="row" style="color:var(--text)"><input type="checkbox" data-key="schedule_enabled"> 每天自动推送昨天的日报</label>
+        <label>推送时间</label><input data-key="run_at" type="time">
+        <label>时区</label><input data-key="timezone">
+        <label>日报标题</label><input data-key="digest_title">
+      </div>
+      <div class="card">
+        <h2>高级</h2>
+        <label>每批送给 LLM 的消息数</label><input data-key="batch_size" type="number" min="1">
+        <label>LLM 并发数</label><input data-key="llm_concurrency" type="number" min="1">
+        <label>每条消息截取字数</label><input data-key="max_chars" type="number" min="1">
+        <label>短于多少字的消息直接忽略</label><input data-key="min_text_len" type="number" min="1">
+        <label>单个频道每天最多处理多少条</label><input data-key="max_per_channel" type="number" min="1">
+        <p class="hint">论坛转发类频道一天能发上千条，会拖慢甚至压垮 LLM；超过上限只取最新的。</p>
+      </div>
+      <div class="card">
+        <h2>面板密码</h2>
+        <label>当前密码</label><input id="pwOld" type="password" autocomplete="current-password">
+        <label>新密码</label><input id="pwNew" type="password" autocomplete="new-password">
+        <div class="row" style="margin-top:12px"><button class="btn" id="pwBtn">修改密码</button></div>
+      </div>
+    </div>
+    <button class="btn primary" id="settingsSave">保存设置</button>
+  </section>
+
+  <!-- 日志 -->
+  <section data-page="logs" class="hidden">
+    <div class="card"><h2>运行日志</h2><pre class="log" id="logBox"></pre></div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let tab = "home", lastTg = "", channelsData = [], pollTimer = null;
+
+function toast(msg, bad) {
+  const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = "", 3000);
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { showAuth(); throw new Error("未登录"); }
+  if (!r.ok) throw new Error(data.error || ("请求失败 " + r.status));
+  return data;
+}
+
+async function act(btn, fn, okMsg) {
+  if (btn) btn.disabled = true;
+  try { const r = await fn(); if (okMsg) toast(okMsg); return r; }
+  catch (e) { if (e.message !== "未登录") toast(e.message, true); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+// ---------- 面板登录 ----------
+async function showAuth() {
+  const s = await (await fetch("/api/auth/state")).json();
+  if (s.logged_in) { $("#auth").classList.add("hidden"); return; }
+  $("#auth").classList.remove("hidden");
+  $("#authTitle").textContent = s.setup_needed ? "首次使用：设置面板密码" : "登录控制台";
+  $("#authHint").textContent = s.setup_needed ? "至少 6 位，之后访问面板都需要它。" : "";
+  $("#authBtn").textContent = s.setup_needed ? "设置并进入" : "登录";
+  $("#authPw").autocomplete = s.setup_needed ? "new-password" : "current-password";
+  $("#authBtn").onclick = () => act($("#authBtn"), async () => {
+    await api(s.setup_needed ? "/api/auth/setup" : "/api/auth/login", {password: $("#authPw").value});
+    $("#authPw").value = ""; $("#auth").classList.add("hidden"); start();
+  });
+  $("#authPw").focus();
+}
+$("#authPw").addEventListener("keydown", e => e.key === "Enter" && $("#authBtn").click());
+$("#logoutBtn").onclick = async () => { await fetch("/api/auth/logout", {method: "POST"}); location.reload(); };
+
+// ---------- 导航 ----------
+$("#nav").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  tab = b.dataset.tab;
+  document.querySelectorAll("#nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section[data-page]").forEach(s => s.classList.toggle("hidden", s.dataset.page !== tab));
+  ({channels: loadChannels, filter: loadFilter, history: loadReports, settings: loadSettings, logs: loadLogs, home: loadStatus})[tab]?.();
+};
+function go(t) { $(`#nav button[data-tab=${t}]`).click(); }
+
+// ---------- 概览 ----------
+function renderTg(tg) {
+  const key = JSON.stringify(tg);
+  if (key === lastTg) return;  // 状态没变就不重绘，避免冲掉正在输入的验证码
+  lastTg = key;
+  const box = $("#tgBox");
+  if (tg.state === "unconfigured") {
+    box.innerHTML = `<p class="warn">还没有填写 API ID / API Hash。</p><button class="btn primary" onclick="go('settings')">去设置</button>`;
+  } else if (tg.state === "error") {
+    box.innerHTML = `<p class="err">${esc(tg.error)}</p>`;
+  } else if (tg.state === "ok") {
+    box.innerHTML = `<p class="ok">✓ 已登录：${esc(tg.name)}${tg.username ? " (@" + esc(tg.username) + ")" : ""}</p>
+      <p class="hint">用这个账号读取频道消息，只读不发。</p><button class="btn" id="tgLogout">退出 Telegram 登录</button>`;
+    $("#tgLogout").onclick = () => confirm("确定退出？退出后需要重新输入验证码登录。") &&
+      act($("#tgLogout"), async () => { await api("/api/tg/logout", {}); lastTg = ""; loadStatus(); }, "已退出");
+  } else {
+    box.innerHTML = `<p class="hint">登录后用这个账号读取频道。验证码会发到你的 Telegram App 里。</p>
+      <label>手机号（带国家区号）</label>
+      <div class="row"><input id="tgPhone" placeholder="+8613800000000"><button class="btn" id="tgSend">发送验证码</button></div>
+      <div id="tgCodeRow" class="${tg.code_sent ? "" : "hidden"}">
+        <label>验证码</label>
+        <div class="row"><input id="tgCode" inputmode="numeric"><button class="btn primary" id="tgSignIn">登录</button></div>
+      </div>
+      <div id="tgPwRow" class="hidden">
+        <label>两步验证密码</label>
+        <div class="row"><input id="tgPw" type="password"><button class="btn primary" id="tgPwBtn">确认</button></div>
+      </div>`;
+    $("#tgSend").onclick = () => act($("#tgSend"), async () => {
+      await api("/api/tg/send_code", {phone: $("#tgPhone").value});
+      $("#tgCodeRow").classList.remove("hidden"); $("#tgCode").focus();
+    }, "验证码已发送，请查看 Telegram");
+    const done = () => { lastTg = ""; loadStatus(); toast("登录成功"); };
+    $("#tgSignIn").onclick = () => act($("#tgSignIn"), async () => {
+      const r = await api("/api/tg/sign_in", {code: $("#tgCode").value});
+      if (r.need_password) { $("#tgPwRow").classList.remove("hidden"); $("#tgPw").focus(); toast("这个账号开了两步验证，请输入密码"); }
+      else done();
+    });
+    $("#tgPwBtn").onclick = () => act($("#tgPwBtn"), async () => { await api("/api/tg/sign_in", {password: $("#tgPw").value}); done(); });
+  }
+}
+
+async function loadStatus() {
+  let s;
+  try { s = await api("/api/status"); } catch { return; }
+  renderTg(s.tg);
+  const c = s.checks, mark = (ok, text, fix) => `<li>${ok ? '<span class="ok">✓</span>' : '<span class="warn">✗</span>'} ${text}${!ok && fix ? ` <a href="#" onclick="go('${fix}');return false">去填写</a>` : ""}</li>`;
+  $("#checks").innerHTML = mark(c.telegram_api, "Telegram API ID / Hash", "settings") + mark(s.tg.state === "ok", "Telegram 账号已登录")
+    + mark(c.bot_token, "Bot Token", "settings") + mark(c.llm_key, "LLM API Key", "settings")
+    + mark(c.channels > 0, `已选择频道：${c.channels} 个`, "channels");
+  $("#nextRun").textContent = s.next_run ? `下次自动推送：${s.next_run}（汇总前一天）` : "自动推送已关闭";
+  if (!$("#runDate").value) $("#runDate").value = s.yesterday;
+  const busy = !!s.running;
+  $("#previewBtn").disabled = $("#sendBtn").disabled = busy;
+  $("#running").innerHTML = busy ? `<span class="spin"></span>正在生成 ${esc(s.running.date)} 的日报（${s.running.send ? "推送" : "预览"}，开始于 ${esc(s.running.started)}），消息多时需要几分钟…` : "";
+  const lr = s.last_result;
+  $("#lastResult").innerHTML = lr ? `<span class="${lr.ok ? "ok" : "err"}">${esc(lr.msg)}</span>${lr.ok ? ` <a href="#" onclick="openReport('${esc(lr.date)}');return false">查看</a>` : ""}` : "";
+  schedulePoll(busy ? 3000 : 15000);
+}
+function schedulePoll(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(() => tab === "home" ? loadStatus() : schedulePoll(ms), ms); }
+
+function runJob(send) {
+  const d = $("#runDate").value;
+  if (send && !confirm(`生成 ${d} 的日报并推送到 Telegram？`)) return;
+  act(send ? $("#sendBtn") : $("#previewBtn"), async () => { await api("/api/run", {date: d, send}); loadStatus(); }, "已开始，完成后可在“历史日报”查看");
+}
+$("#previewBtn").onclick = () => runJob(false);
+$("#sendBtn").onclick = () => runJob(true);
+
+// ---------- 频道 ----------
+function renderChannels() {
+  const q = $("#chanSearch").value.trim().toLowerCase();
+  const list = channelsData.filter(c => !q || (c.title + " " + (c.username || "")).toLowerCase().includes(q));
+  $("#chanList").innerHTML = list.length ? list.map(c => `
+    <label class="chan"><input type="checkbox" data-k="${esc(c.key)}" ${c.selected ? "checked" : ""}>
+      <span class="t">${esc(c.title)}${c.missing ? ' <span class="warn">（未订阅）</span>' : ""}</span>
+      <span class="u">${c.username ? "@" + esc(c.username) : esc(c.key)}</span></label>`).join("")
+    : '<p class="hint">没有匹配的频道</p>';
+  $("#chanCount").textContent = channelsData.filter(c => c.selected).length;
+}
+$("#chanList").onchange = e => {
+  const c = channelsData.find(x => x.key === e.target.dataset.k);
+  if (c) { c.selected = e.target.checked; $("#chanCount").textContent = channelsData.filter(c => c.selected).length; }
+};
+$("#chanSearch").oninput = renderChannels;
+async function loadChannels() {
+  $("#chanList").innerHTML = '<p class="hint"><span class="spin"></span>正在从 Telegram 读取…</p>';
+  try { channelsData = await api("/api/channels"); renderChannels(); }
+  catch (e) { $("#chanList").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+$("#chanReload").onclick = loadChannels;
+$("#chanAddBtn").onclick = () => {
+  const v = $("#chanAdd").value.trim(); if (!v) return;
+  channelsData.unshift({key: v, title: v, username: null, selected: true, missing: true});
+  $("#chanAdd").value = ""; renderChannels();
+};
+$("#chanSave").onclick = () => act($("#chanSave"), () =>
+  api("/api/config", {channels: channelsData.filter(c => c.selected).map(c => c.key)}), "已保存");
+
+// ---------- 筛选规则 ----------
+async function loadFilter() {
+  const c = await api("/api/config");
+  $("#keepPrompt").value = c.keep_prompt; $("#filterPrompt").value = c.filter_prompt; $("#categories").value = c.categories.join("\n");
+}
+$("#filterSave").onclick = () => act($("#filterSave"), () => api("/api/config", {
+  keep_prompt: $("#keepPrompt").value, filter_prompt: $("#filterPrompt").value, categories: $("#categories").value.split("\n")}), "已保存，下次生成时生效");
+
+// ---------- 历史 ----------
+async function loadReports() {
+  const list = await api("/api/reports").catch(() => []);
+  $("#repList").innerHTML = list.length ? list.map(r => `
+    <div class="rep" data-d="${esc(r.date)}"><b>${esc(r.date)}</b> ${r.sent ? '<span class="pill">已推送</span>' : '<span class="pill" style="opacity:.6">预览</span>'}
+      <div class="hint">${r.stats.stories} 条（原始 ${r.stats.total}，筛掉 ${r.stats.dropped}）</div></div>`).join("")
+    : '<p class="hint">还没有生成过日报</p>';
+}
+$("#repList").onclick = e => { const r = e.target.closest(".rep"); if (r) openReport(r.dataset.d); };
+async function openReport(d) {
+  if (tab !== "history") { go("history"); }
+  document.querySelectorAll(".rep").forEach(x => x.classList.toggle("on", x.dataset.d === d));
+  const r = await api("/api/reports/" + d).catch(e => (toast(e.message, true), null)); if (!r) return;
+  const cats = [...new Set(r.stories.map(s => s.category))];
+  let n = 0;
+  $("#repDetail").className = "";
+  $("#repDetail").innerHTML = `
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(r.date)} 日报</h2>
+      <button class="btn" id="resend">推送这份日报</button></div>
+    <p class="hint">生成于 ${esc(r.generated_at)} · 原始 ${r.stats.total} 条 → 筛掉 ${r.stats.dropped} 条 → 去重后 ${r.stats.stories} 条</p>
+    ${cats.map(c => `<div class="cat">【${esc(c)}】</div>` + r.stories.filter(s => s.category === c).map(s => `
+      <div class="story">${++n}. ${esc(s.title)} <a href="${esc(s.url)}" target="_blank" rel="noopener">查看</a>
+        <span class="src">（来源：${s.sources.map(([name]) => esc(name)).join("、")}）</span></div>`).join("")).join("")}
+    <details style="margin-top:18px"><summary>被筛掉的 ${r.dropped.length} 条（检查有没有误删）</summary>
+      ${r.dropped.map(x => `<div class="drop"><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.channel)}</a>：${esc(x.text)}</div>`).join("")}</details>`;
+  $("#resend").onclick = () => confirm("把这份日报推送到 Telegram？") && act($("#resend"), () => api(`/api/reports/${d}/send`, {}), "已推送");
+}
+
+// ---------- 设置 ----------
+async function loadSettings() {
+  const c = await api("/api/config");
+  document.querySelectorAll("[data-key]").forEach(el => {
+    const k = el.dataset.key;
+    if (el.type === "checkbox") el.checked = !!c[k];
+    else if (k in c.secrets) { el.value = ""; el.placeholder = c.secrets[k] ? c.secrets[k] + "，留空不修改" : "未设置"; }
+    else el.value = c[k] ?? "";
+  });
+}
+$("#settingsSave").onclick = () => act($("#settingsSave"), async () => {
+  const body = {};
+  document.querySelectorAll("[data-key]").forEach(el => body[el.dataset.key] = el.type === "checkbox" ? el.checked : el.value);
+  await api("/api/config", body); lastTg = ""; loadSettings();
+}, "设置已保存");
+$("#fetchModels").onclick = () => act($("#fetchModels"), async () => {
+  const v = k => document.querySelector(`[data-key=${k}]`).value;
+  const {models} = await api("/api/llm/models", {llm_base_url: v("llm_base_url"), llm_api_key: v("llm_api_key"), llm_proxy: v("llm_proxy")});
+  const cur = v("llm_model"), sel = $("#modelSelect");
+  sel.innerHTML = `<option value="">— 从 ${models.length} 个模型中选择 —</option>` +
+    models.map(m => `<option value="${esc(m)}" ${m === cur ? "selected" : ""}>${esc(m)}</option>`).join("");
+  sel.classList.remove("hidden");
+  toast(`拉取到 ${models.length} 个模型，选好后记得点“保存设置”`);
+});
+$("#modelSelect").onchange = e => { if (e.target.value) document.querySelector("[data-key=llm_model]").value = e.target.value; };
+$("#testLlm").onclick =() => act($("#testLlm"), async () => { const r = await api("/api/test/llm", {}); toast("LLM 正常，回复：" + r.reply); });
+$("#testBot").onclick = () => act($("#testBot"), () => api("/api/test/bot", {}), "测试消息已发送，请查看 Telegram");
+$("#pwBtn").onclick = () => act($("#pwBtn"), async () => {
+  await api("/api/panel/password", {old: $("#pwOld").value, new: $("#pwNew").value}); $("#pwOld").value = $("#pwNew").value = "";
+}, "密码已修改");
+
+// ---------- 日志 ----------
+let logTimer = null;
+async function loadLogs() {
+  clearTimeout(logTimer);
+  if (tab !== "logs") return;
+  const box = $("#logBox"), atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.textContent = (await api("/api/logs").catch(() => [])).join("\n") || "暂无日志";
+  if (atBottom) box.scrollTop = box.scrollHeight;
+  logTimer = setTimeout(loadLogs, 3000);
+}
+
+function start() { loadStatus(); }
+fetch("/api/auth/state").then(r => r.json()).then(s => s.logged_in ? start() : showAuth());
+</script>
+</body>
+</html>

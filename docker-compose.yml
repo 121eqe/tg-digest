@@ -1,0 +1,23 @@
+services:
+  digest:
+    build:
+      context: .
+      args:
+        # 国内机器装依赖用清华镜像；海外机器可删掉这一行
+        PIP_INDEX_URL: https://pypi.tuna.tsinghua.edu.cn/simple
+    image: local/tg-digest:latest
+    container_name: tg-digest
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      PANEL_PORT: "8686"
+    volumes:
+      # 所有配置、登录状态、日报都在 data 里；.env 只在首次启动时导入一次
+      - ./data:/app/data
+      - ./.env:/app/.env:ro
+    # 用宿主机网络：面板直接在 宿主机IP:8686，代理可填 127.0.0.1 上的端口
+    network_mode: host
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"

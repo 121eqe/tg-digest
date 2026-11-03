@@ -1,0 +1,7 @@
+telethon>=1.36
+python-socks[asyncio]>=2.4
+openai>=1.40
+httpx[socks]>=0.27
+python-dotenv>=1.0
+aiohttp>=3.9
+tzdata

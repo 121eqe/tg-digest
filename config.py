@@ -26,6 +26,7 @@ DEFAULTS = {
     "llm_base_url": "https://api.deepseek.com",
     "llm_api_key": "",
     "llm_model": "deepseek-chat",
+    "llm_fallback_models": [],  # 主模型失败时依次尝试
     "llm_json_mode": True,
     "llm_proxy": "",
     "schedule_enabled": True,

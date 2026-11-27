@@ -147,6 +147,7 @@ async def tg_status(cfg: dict) -> dict:
         if not await client.is_user_authorized():
             return {"state": "logged_out", "code_sent": bool(S.login)}
         me = await client.get_me()
+        remember_me(me.id)
         name = " ".join(x for x in (me.first_name, me.last_name) if x)
         return {"state": "ok", "name": name, "username": me.username}
     except Exception as e:
@@ -155,6 +156,23 @@ async def tg_status(cfg: dict) -> dict:
 
 # ---------- 任务 ----------
 
+def remember_me(user_id: int):
+    """记住登录账号的 id：没填推送目标时，失败通知也要能发给自己，即使那时 Telegram 连不上。"""
+    state = read_json(STATE_FILE, {})
+    if state.get("me_id") != user_id:
+        write_json(STATE_FILE, state | {"me_id": user_id})
+
+
+async def notify(cfg: dict, text: str):
+    chat = cfg["target_chat_id"] or read_json(STATE_FILE, {}).get("me_id")
+    if not (cfg["bot_token"] and chat):
+        return
+    try:
+        await D.send_bot(cfg, [text], chat)
+    except Exception:
+        log.warning("失败通知也没发出去", exc_info=True)
+
+
 async def job(day: date, send: bool, auto: bool = False):
     async with S.lock:
         cfg = C.load_config()
@@ -162,6 +180,10 @@ async def job(day: date, send: bool, auto: bool = False):
         log.info("开始生成 %s 的日报（%s）", day, "推送" if send else "仅预览")
         try:
             client = await get_client(cfg)
+            try:
+                remember_me((await client.get_me()).id)
+            except Exception:
+                pass
             r = await D.run_digest(client, cfg, day, send)
             st = r["stats"]
             S.last_result = {"ok": True, "date": str(day), "sent": send,
@@ -171,11 +193,8 @@ async def job(day: date, send: bool, auto: bool = False):
         except Exception as e:
             log.exception("日报生成失败")
             S.last_result = {"ok": False, "date": str(day), "msg": f"{day} 失败：{e}"}
-            if auto and cfg["bot_token"] and cfg["target_chat_id"]:
-                try:
-                    await D.send_bot(cfg, [f"⚠️ {day} 的日报生成失败：{e}"], cfg["target_chat_id"])
-                except Exception:
-                    pass
+            if auto:
+                await notify(cfg, f"⚠️ {day} 的日报生成失败：{str(e)[:300]}")
         finally:
             S.running = None
 
@@ -330,6 +349,8 @@ async def set_config(request):
             except (TypeError, ValueError):
                 raise UserError(f"{k} 必须是数字")
         elif isinstance(default, list):
+            if isinstance(v, str):  # 设置页的输入框传来的是“a, b, c”这样的文本
+                v = re.split(r"[,，\n]", v)
             cfg[k] = [str(x).strip() for x in v if str(x).strip()]
         else:
             cfg[k] = str(v) if k in ("filter_prompt", "keep_prompt") else str(v).strip()

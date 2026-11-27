@@ -115,7 +115,10 @@ def extract_urls(m) -> list[str]:
     out = []
     for u in urls:
         u = u if "://" in u else "https://" + u
-        parts = urlsplit(u)
+        try:
+            parts = urlsplit(u)
+        except ValueError:
+            continue  # 频道文案里粘连中文的“链接”（如 “活动页参与：xx.com”）不是合法地址，跳过
         if parts.scheme not in ("http", "https") or parts.netloc.lower() in {"t.me", "telegram.me", "telegram.dog"}:
             continue
         if u not in out:
@@ -127,7 +130,12 @@ async def collect(client: TelegramClient, channels, start: datetime, end: dateti
                   max_per_channel: int) -> list[Item]:
     items = []
     if any(isinstance(ch, int) for ch in channels):
-        await client.get_dialogs()  # 用数字 id 定位频道前需要先缓存会话列表
+        # 用数字 id 定位频道前最好先缓存会话列表；Telegram 偶尔对这个请求报“内部错误”，
+        # 失败了也继续：之前跑过的频道已经缓存在 session 里，大多数仍能直接定位
+        try:
+            await client.get_dialogs()
+        except Exception as e:
+            log.warning("获取会话列表失败，直接按缓存定位频道：%s", e)
     for ch in channels:
         try:
             entity = await client.get_entity(ch)
@@ -137,19 +145,23 @@ async def collect(client: TelegramClient, channels, start: datetime, end: dateti
         name = getattr(entity, "title", str(ch))
         username = getattr(entity, "username", None)
         raw = []
-        async for m in client.iter_messages(entity, offset_date=end):
-            if m.date < start:
-                break
-            text = message_text(m)[0]
-            if len(text) < min_len:
-                continue
-            link = f"https://t.me/{username}/{m.id}" if username else f"https://t.me/c/{entity.id}/{m.id}"
-            raw.append((m, text, link, extract_urls(m)))
-            if len(raw) >= max_per_channel:
-                # 论坛转发类频道一天能发上千条，会压垮 LLM；只取最新的一部分
-                log.warning("%s 当天消息超过 %d 条，只处理最新的 %d 条（可在设置里调整，或考虑移除该频道）",
-                            name, max_per_channel, max_per_channel)
-                break
+        try:
+            async for m in client.iter_messages(entity, offset_date=end):
+                if m.date < start:
+                    break
+                text = message_text(m)[0]
+                if len(text) < min_len:
+                    continue
+                link = f"https://t.me/{username}/{m.id}" if username else f"https://t.me/c/{entity.id}/{m.id}"
+                raw.append((m, text, link, extract_urls(m)))
+                if len(raw) >= max_per_channel:
+                    # 论坛转发类频道一天能发上千条，会压垮 LLM；只取最新的一部分
+                    log.warning("%s 当天消息超过 %d 条，只处理最新的 %d 条（可在设置里调整，或考虑移除该频道）",
+                                name, max_per_channel, max_per_channel)
+                    break
+        except Exception as e:
+            # 单个频道出错不拖垮整份日报，已读到的部分照常使用
+            log.warning("读取频道 %s 中途出错（已读到 %d 条）：%s", name, len(raw), e)
         # 频道签名/页脚里反复出现的链接不是新闻原文
         counts = Counter(norm_url(u) for _, _, _, urls in raw for u in set(urls))
         footer = {u for u, c in counts.items() if c >= 3 and c / len(raw) >= 0.3}
@@ -172,29 +184,32 @@ class LLM:
             max_retries=0,  # 重试由 ask_json 统一控制
         )
         self.sem = asyncio.Semaphore(int(cfg["llm_concurrency"]))
+        # 主模型在前，备用模型依次在后；上游渠道限流或下线（429/503）时自动换下一个
+        self.models = list(dict.fromkeys([cfg["llm_model"], *cfg["llm_fallback_models"]]))
 
-    async def chat(self, system: str, user: str, json_mode: bool) -> str:
+    async def chat(self, system: str, user: str, json_mode: bool, model: str | None = None) -> str:
         extra = {"response_format": {"type": "json_object"}} if json_mode else {}
         r = await self.client.chat.completions.create(
-            model=self.cfg["llm_model"], temperature=0.2,
+            model=model or self.cfg["llm_model"], temperature=0.2,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **extra,
         )
         return r.choices[0].message.content or ""
 
     async def ask_json(self, system: str, user: str) -> dict:
-        # 重试时占着并发名额等待，接口过载（503/429）时整体自动放慢
+        # 每一轮把所有模型试一遍；都失败才退避等待。等待时占着并发名额，接口过载时整体自动放慢
         delays = [5, 15, 30, 60]
         async with self.sem:
             for attempt in range(len(delays) + 1):
-                try:
-                    s = await self.chat(system, user, self.cfg["llm_json_mode"])
-                    return json.loads(s[s.find("{"):s.rfind("}") + 1])
-                except Exception as e:
-                    if attempt == len(delays):
-                        log.warning("LLM 调用失败，已放弃：%s", e)
-                        break
-                    log.warning("LLM 调用失败（第 %d 次），%d 秒后重试：%s", attempt + 1, delays[attempt], e)
-                    await asyncio.sleep(delays[attempt])
+                for model in self.models:
+                    try:
+                        s = await self.chat(system, user, self.cfg["llm_json_mode"], model)
+                        return json.loads(s[s.find("{"):s.rfind("}") + 1])
+                    except Exception as e:
+                        log.warning("LLM 调用失败（%s）：%s", model, str(e)[:200])
+                if attempt == len(delays):
+                    break
+                log.warning("所有模型都失败（第 %d 轮），%d 秒后重试", attempt + 1, delays[attempt])
+                await asyncio.sleep(delays[attempt])
         raise RuntimeError("LLM 连续失败")
 
     async def close(self):

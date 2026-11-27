@@ -196,6 +196,8 @@ pre.log { background: var(--code); border: 1px solid var(--line); border-radius:
         <label>模型</label>
         <div class="row"><input data-key="llm_model"><button class="btn" id="fetchModels">拉取模型列表</button></div>
         <select id="modelSelect" class="hidden" style="margin-top:6px"></select>
+        <label>备用模型（逗号分隔）</label><input data-key="llm_fallback_models" placeholder="主模型限流或下线时依次尝试，例如 gemini-3.8-flash, gpt-5.5-mini">
+        <p class="hint">上游渠道偶尔会限流（429）或没有可用渠道（503），多填一两个备用模型，日报就不会因此整天发不出来。</p>
         <label>代理（海外接口才需要）</label><input data-key="llm_proxy" placeholder="留空 = 直连">
         <label class="row" style="color:var(--text)"><input type="checkbox" data-key="llm_json_mode"> 使用 JSON 模式（接口不支持时关掉）</label>
         <div class="row" style="margin-top:8px"><button class="btn" id="testLlm">测试 LLM</button></div>
@@ -429,7 +431,7 @@ async function loadSettings() {
     const k = el.dataset.key;
     if (el.type === "checkbox") el.checked = !!c[k];
     else if (k in c.secrets) { el.value = ""; el.placeholder = c.secrets[k] ? c.secrets[k] + "，留空不修改" : "未设置"; }
-    else el.value = c[k] ?? "";
+    else el.value = Array.isArray(c[k]) ? c[k].join(", ") : (c[k] ?? "");
   });
 }
 $("#settingsSave").onclick = () => act($("#settingsSave"), async () => {
